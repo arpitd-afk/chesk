@@ -1,0 +1,379 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ACADEMY_ADMIN
+  COACH
+  STUDENT
+  PARENT
+}
+
+enum AcademyStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum SubscriptionPlan {
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  TRIAL
+}
+
+enum GameType {
+  STUDENT_VS_STUDENT
+  COACH_VS_STUDENT
+  PRACTICE
+  AI_PRACTICE
+}
+
+enum GameResult {
+  WHITE_WIN
+  BLACK_WIN
+  DRAW
+  ONGOING
+  ABANDONED
+}
+
+enum TournamentFormat {
+  SWISS
+  ROUND_ROBIN
+  KNOCKOUT
+}
+
+enum TournamentStatus {
+  UPCOMING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ClassStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  CLASS_REMINDER
+  ASSIGNMENT
+  TOURNAMENT
+  SYSTEM
+  ACHIEVEMENT
+}
+
+model Academy {
+  id          String         @id @default(cuid())
+  name        String
+  slug        String         @unique
+  logo        String?
+  description String?
+  status      AcademyStatus  @default(PENDING)
+  website     String?
+  email       String?
+  phone       String?
+  address     String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  users         User[]
+  classes       Class[]
+  games         Game[]
+  assignments   Assignment[]
+  tournaments   Tournament[]
+  notifications Notification[]
+  subscription  Subscription?
+  activityLogs  ActivityLog[]
+  contents      Content[]
+
+  @@map("academies")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  password      String?
+  avatar        String?
+  role          Role      @default(STUDENT)
+  rating        Int       @default(1200)
+  isActive      Boolean   @default(true)
+  phone         String?
+  bio           String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  academyId     String?
+  academy       Academy?  @relation(fields: [academyId], references: [id], onDelete: SetNull)
+
+  parentId      String?
+  parent        User?     @relation("ParentChildren", fields: [parentId], references: [id])
+  children      User[]    @relation("ParentChildren")
+
+  coachedClasses    Class[]              @relation("ClassCoach")
+  enrolledClasses   ClassStudent[]
+  whiteGames        Game[]               @relation("WhitePlayer")
+  blackGames        Game[]               @relation("BlackPlayer")
+  assignments       Assignment[]         @relation("AssignmentCoach")
+  submissions       AssignmentSubmission[]
+  tournamentEntries TournamentPlayer[]
+  notifications     Notification[]
+  activityLogs      ActivityLog[]
+
+  @@index([academyId])
+  @@index([role])
+  @@map("users")
+}
+
+model Subscription {
+  id          String             @id @default(cuid())
+  plan        SubscriptionPlan   @default(STARTER)
+  status      SubscriptionStatus @default(TRIAL)
+  price       Float              @default(0)
+  maxStudents Int                @default(50)
+  maxCoaches  Int                @default(5)
+  startDate   DateTime           @default(now())
+  endDate     DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  academyId   String             @unique
+  academy     Academy            @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+model Class {
+  id          String      @id @default(cuid())
+  title       String
+  description String?
+  status      ClassStatus @default(SCHEDULED)
+  startTime   DateTime
+  endTime     DateTime
+  meetingLink String?
+  maxStudents Int         @default(20)
+  pgn         String?
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  academyId   String
+  academy     Academy     @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  coachId     String
+  coach       User        @relation("ClassCoach", fields: [coachId], references: [id])
+
+  students    ClassStudent[]
+  chatMessages ClassChat[]
+
+  @@index([academyId])
+  @@index([coachId])
+  @@map("classes")
+}
+
+model ClassStudent {
+  id         String   @id @default(cuid())
+  attended   Boolean  @default(false)
+  joinedAt   DateTime?
+  leftAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  classId    String
+  class      Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  studentId  String
+  student    User     @relation(fields: [studentId], references: [id])
+
+  @@unique([classId, studentId])
+  @@map("class_students")
+}
+
+model ClassChat {
+  id        String   @id @default(cuid())
+  message   String
+  sender    String
+  createdAt DateTime @default(now())
+
+  classId   String
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@map("class_chats")
+}
+
+model Game {
+  id        String     @id @default(cuid())
+  pgn       String?
+  fen       String     @default("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+  type      GameType   @default(PRACTICE)
+  result    GameResult @default(ONGOING)
+  moves     String?
+  timeControl String?
+  annotations String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  academyId String
+  academy   Academy    @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  whitePlayerId String
+  whitePlayer   User   @relation("WhitePlayer", fields: [whitePlayerId], references: [id])
+
+  blackPlayerId String
+  blackPlayer   User   @relation("BlackPlayer", fields: [blackPlayerId], references: [id])
+
+  @@index([academyId])
+  @@map("games")
+}
+
+model Assignment {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  pgn         String?
+  instructions String?
+  dueDate     DateTime?
+  maxScore    Int       @default(100)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  academyId   String
+  academy     Academy   @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  coachId     String
+  coach       User      @relation("AssignmentCoach", fields: [coachId], references: [id])
+
+  submissions AssignmentSubmission[]
+
+  @@index([academyId])
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id          String   @id @default(cuid())
+  pgn         String?
+  solution    String?
+  score       Int?
+  feedback    String?
+  submittedAt DateTime @default(now())
+  gradedAt    DateTime?
+
+  assignmentId String
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  studentId   String
+  student     User       @relation(fields: [studentId], references: [id])
+
+  @@unique([assignmentId, studentId])
+  @@map("assignment_submissions")
+}
+
+model Tournament {
+  id          String           @id @default(cuid())
+  name        String
+  description String?
+  format      TournamentFormat @default(SWISS)
+  status      TournamentStatus @default(UPCOMING)
+  rounds      Int              @default(5)
+  timeControl String?
+  startDate   DateTime
+  endDate     DateTime?
+  maxPlayers  Int              @default(32)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  academyId   String
+  academy     Academy          @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  players     TournamentPlayer[]
+
+  @@index([academyId])
+  @@map("tournaments")
+}
+
+model TournamentPlayer {
+  id        String @id @default(cuid())
+  score     Float  @default(0)
+  rank      Int?
+  wins      Int    @default(0)
+  losses    Int    @default(0)
+  draws     Int    @default(0)
+  createdAt DateTime @default(now())
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  playerId    String
+  player      User   @relation(fields: [playerId], references: [id])
+
+  @@unique([tournamentId, playerId])
+  @@map("tournament_players")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  title     String
+  message   String
+  type      NotificationType @default(SYSTEM)
+  read      Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  academyId String?
+  academy   Academy?         @relation(fields: [academyId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  action    String
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  academyId String?
+  academy   Academy? @relation(fields: [academyId], references: [id], onDelete: SetNull)
+
+  @@index([academyId])
+  @@map("activity_logs")
+}
+
+model Content {
+  id          String   @id @default(cuid())
+  title       String
+  type        String   @default("lesson")
+  pgn         String?
+  description String?
+  fileUrl     String?
+  category    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  academyId   String
+  academy     Academy  @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  @@index([academyId])
+  @@map("contents")
+}
